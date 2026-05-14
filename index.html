@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄钟 - Pomodoro Timer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --work: #e74c3c;
+    --break: #2ecc71;
+    --long-break: #3498db;
+    --bg: #1a1a2e;
+    --card: #16213e;
+    --text: #eee;
+    --muted: #888;
+  }
+
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex; justify-content: center; align-items: center;
+    min-height: 100vh;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .container {
+    background: var(--card);
+    border-radius: 24px;
+    padding: 48px 40px 36px;
+    width: 380px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+    text-align: center;
+  }
+
+  .mode-tabs {
+    display: flex;
+    background: rgba(255,255,255,0.05);
+    border-radius: 12px;
+    padding: 4px;
+    margin-bottom: 36px;
+  }
+
+  .mode-tab {
+    flex: 1;
+    padding: 8px 0;
+    border: none; border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px; font-weight: 600;
+    cursor: pointer;
+    transition: all 0.25s;
+  }
+
+  .mode-tab.active {
+    background: rgba(255,255,255,0.12);
+    color: var(--text);
+  }
+
+  .mode-tab[data-mode="work"].active { color: #ff6b6b; }
+  .mode-tab[data-mode="break"].active { color: #5cdb8b; }
+  .mode-tab[data-mode="longBreak"].active { color: #6bb5ff; }
+
+  .timer-ring {
+    position: relative;
+    width: 260px; height: 260px;
+    margin: 0 auto 28px;
+  }
+
+  .timer-ring svg { transform: rotate(-90deg); }
+
+  .timer-ring .bg-circle {
+    fill: none;
+    stroke: rgba(255,255,255,0.06);
+    stroke-width: 8;
+  }
+
+  .timer-ring .progress-circle {
+    fill: none;
+    stroke: var(--work);
+    stroke-width: 8;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.3s linear, stroke 0.4s;
+  }
+
+  .timer-ring .progress-circle.break { stroke: var(--break); }
+  .timer-ring .progress-circle.long-break { stroke: var(--long-break); }
+
+  .time-display {
+    position: absolute;
+    inset: 0;
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+  }
+
+  .time {
+    font-size: 56px; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 2px;
+    line-height: 1;
+  }
+
+  .time-label {
+    font-size: 13px; color: var(--muted);
+    margin-top: 6px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .controls { display: flex; gap: 12px; justify-content: center; margin-bottom: 28px; }
+
+  .btn {
+    width: 52px; height: 52px;
+    border-radius: 50%; border: 2px solid rgba(255,255,255,0.15);
+    background: transparent;
+    color: var(--text);
+    font-size: 20px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s;
+  }
+
+  .btn:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.3); }
+  .btn:active { transform: scale(0.93); }
+
+  .btn-start {
+    width: 60px; height: 60px;
+    border-color: rgba(255,255,255,0.3);
+    font-size: 24px;
+  }
+
+  .btn-start.running { border-color: rgba(255,255,255,0.5); }
+
+  .session-info {
+    display: flex; justify-content: center; gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.1);
+    transition: background 0.3s;
+  }
+
+  .dot.completed { background: rgba(255,255,255,0.5); }
+  .dot.current { background: var(--work); }
+  .dot.current.break-dot { background: var(--break); }
+
+  .stats {
+    font-size: 12px; color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="mode-tabs">
+    <button class="mode-tab active" data-mode="work" onclick="setMode('work')">🍅 专注</button>
+    <button class="mode-tab" data-mode="break" onclick="setMode('break')">☕ 短休</button>
+    <button class="mode-tab" data-mode="longBreak" onclick="setMode('longBreak')">🌴 长休</button>
+  </div>
+
+  <div class="timer-ring">
+    <svg width="260" height="260" viewBox="0 0 260 260">
+      <circle class="bg-circle" cx="130" cy="130" r="120"/>
+      <circle class="progress-circle" id="progress" cx="130" cy="130" r="120"/>
+    </svg>
+    <div class="time-display">
+      <span class="time" id="timer">25:00</span>
+      <span class="time-label" id="label">专注</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn" onclick="reset()" title="重置">⟲</button>
+    <button class="btn btn-start" id="startBtn" onclick="toggle()" title="开始 / 暂停">▶</button>
+    <button class="btn" onclick="skip()" title="跳过">⏭</button>
+  </div>
+
+  <div class="session-info" id="dots"></div>
+  <div class="stats" id="stats">今日完成: 0 个番茄</div>
+</div>
+
+<script>
+const CIRCUMFERENCE = 2 * Math.PI * 120;
+const MAX_DOTS = 8;
+const DEFAULT_TITLE = '番茄钟';
+
+const MODES = {
+  work:       { label: '专注', minutes: 25 },
+  break:      { label: '短休', minutes: 5  },
+  longBreak:  { label: '长休', minutes: 15 },
+};
+
+const STORAGE_KEY = 'pomodoro-state';
+const TODAY_KEY = 'pomodoro-today';
+
+// Cached DOM references
+const $timer    = document.getElementById('timer');
+const $progress = document.getElementById('progress');
+const $label    = document.getElementById('label');
+const $startBtn = document.getElementById('startBtn');
+const $dots     = document.getElementById('dots');
+const $stats    = document.getElementById('stats');
+const $modeTabs = document.querySelectorAll('.mode-tab');
+
+// Pre-built dot elements (never recreated)
+const dotEls = [];
+for (let i = 0; i < MAX_DOTS; i++) {
+  const el = document.createElement('div');
+  el.className = 'dot';
+  dotEls.push(el);
+  $dots.appendChild(el);
+}
+
+let mode = 'work';
+let remaining = MODES.work.minutes * 60;
+let intervalId = null;
+let completedToday = 0;
+let todayDate = '';
+
+// --- Derived helpers ---
+
+function totalSeconds() {
+  return MODES[mode].minutes * 60;
+}
+
+function isRunning() {
+  return intervalId !== null;
+}
+
+// --- Persistence ---
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && saved.mode && MODES[saved.mode] && saved.total === MODES[saved.mode].minutes * 60) {
+      mode = saved.mode;
+      remaining = saved.remaining;
+    }
+    const todaySaved = JSON.parse(localStorage.getItem(TODAY_KEY));
+    todayDate = new Date().toDateString();
+    if (todaySaved && todaySaved.date === todayDate) {
+      completedToday = todaySaved.count;
+    } else {
+      completedToday = 0;
+      saveToday();
+    }
+  } catch(e) { /* ignore corrupt storage */ }
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode, remaining, total: totalSeconds() }));
+}
+
+function saveToday() {
+  todayDate = new Date().toDateString();
+  localStorage.setItem(TODAY_KEY, JSON.stringify({ date: todayDate, count: completedToday }));
+}
+
+// --- Display ---
+
+function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function updateTimeDisplay() {
+  const timeStr = formatTime(remaining);
+  $timer.textContent = timeStr;
+  document.title = `${timeStr} - ${MODES[mode].label}`;
+
+  const progress = (remaining / totalSeconds()) * CIRCUMFERENCE;
+  $progress.style.strokeDashoffset = CIRCUMFERENCE - progress;
+}
+
+function updateModeDisplay() {
+  $label.textContent = MODES[mode].label;
+  $modeTabs.forEach(t => t.classList.toggle('active', t.dataset.mode === mode));
+
+  $progress.classList.remove('break', 'long-break');
+  if (mode === 'break') $progress.classList.add('break');
+  if (mode === 'longBreak') $progress.classList.add('long-break');
+}
+
+function updateDots() {
+  const highlight = completedToday % MAX_DOTS;
+  const isWork = mode === 'work';
+  for (let i = 0; i < MAX_DOTS; i++) {
+    dotEls[i].classList.toggle('completed', i < highlight);
+    dotEls[i].classList.toggle('current', i === highlight && isRunning());
+    dotEls[i].classList.toggle('break-dot', i === highlight && isRunning() && !isWork);
+  }
+  $stats.textContent = `今日完成: ${completedToday} 个番茄`;
+}
+
+function updateDoneDisplay() {
+  const highlight = completedToday % MAX_DOTS;
+  for (let i = 0; i < MAX_DOTS; i++) {
+    dotEls[i].classList.toggle('completed', i < highlight);
+    dotEls[i].classList.remove('current', 'break-dot');
+  }
+  $stats.textContent = `今日完成: ${completedToday} 个番茄`;
+}
+
+// --- Timer controls ---
+
+function tick() {
+  if (remaining <= 0) { finish(); return; }
+  remaining--;
+  updateTimeDisplay();
+}
+
+function toggle() {
+  if (isRunning()) { pause(); } else { start(); }
+}
+
+function start() {
+  intervalId = setInterval(tick, 1000);
+  saveState();
+  $startBtn.innerHTML = '⏸';
+  $startBtn.classList.add('running');
+  updateDots();
+}
+
+function pause() {
+  clearInterval(intervalId);
+  intervalId = null;
+  saveState();
+  $startBtn.innerHTML = '▶';
+  $startBtn.classList.remove('running');
+  updateDots();
+}
+
+function reset() {
+  if (isRunning()) pause();
+  remaining = totalSeconds();
+  updateTimeDisplay();
+  updateDoneDisplay();
+  saveState();
+  document.title = DEFAULT_TITLE;
+}
+
+function setMode(m) {
+  if (isRunning()) pause();
+  mode = m;
+  remaining = totalSeconds();
+  updateTimeDisplay();
+  updateModeDisplay();
+  updateDoneDisplay();
+  saveState();
+  document.title = DEFAULT_TITLE;
+}
+
+function skip() {
+  finish();
+}
+
+function finish() {
+  clearInterval(intervalId);
+  intervalId = null;
+  const wasWork = mode === 'work';
+  if (wasWork) {
+    completedToday++;
+    saveToday();
+  }
+  notify(wasWork);
+  updateDots();
+
+  mode = wasWork
+    ? (completedToday % 4 === 0 ? 'longBreak' : 'break')
+    : 'work';
+  remaining = totalSeconds();
+  updateTimeDisplay();
+  updateModeDisplay();
+  saveState();
+  document.title = DEFAULT_TITLE;
+}
+
+// --- Notifications ---
+
+function playBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.frequency.value = 880;
+    osc.type = 'sine';
+    gain.gain.value = 0.15;
+    osc.start();
+    setTimeout(() => {
+      osc.frequency.value = 1100;
+      setTimeout(() => { osc.stop(); ctx.close(); }, 150);
+    }, 150);
+  } catch(e) { /* audio unavailable */ }
+}
+
+function notify(wasWork) {
+  const msg = wasWork
+    ? '🍅 番茄完成！休息一下吧~'
+    : '休息结束，开始新的番茄吧！';
+
+  if (Notification.permission === 'granted') {
+    new Notification('番茄钟', { body: msg });
+  }
+  playBeep();
+}
+
+// --- Keyboard shortcuts ---
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'BUTTON') return;
+  switch(e.code) {
+    case 'Space': e.preventDefault(); toggle(); break;
+    case 'KeyR': reset(); break;
+    case 'Digit1': setMode('work'); break;
+    case 'Digit2': setMode('break'); break;
+    case 'Digit3': setMode('longBreak'); break;
+  }
+});
+
+// Persist state when the page closes
+window.addEventListener('beforeunload', () => {
+  if (isRunning()) saveState();
+});
+
+// --- Init ---
+
+// Set the SVG stroke-dasharray from JS so it stays in sync with CIRCUMFERENCE
+$progress.setAttribute('stroke-dasharray', CIRCUMFERENCE);
+
+loadState();
+updateTimeDisplay();
+updateModeDisplay();
+updateDoneDisplay();
+
+// Browsers require a user gesture to request notification permission
+document.addEventListener('click', () => {
+  if (Notification.permission === 'default') Notification.requestPermission();
+}, { once: true });
+</script>
+</body>
+</html>
